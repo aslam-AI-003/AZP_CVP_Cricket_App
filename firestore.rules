@@ -1,0 +1,46 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function ownsTournament(tournamentId) {
+      return isSignedIn() &&
+        get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.ownerUid == request.auth.uid;
+    }
+
+    match /tournaments/{tournamentId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update, delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+    }
+
+    match /teams/{teamId} {
+      allow read: if true;
+      allow create: if ownsTournament(request.resource.data.tournamentId);
+      allow update, delete: if ownsTournament(resource.data.tournamentId);
+    }
+
+    match /players/{playerId} {
+      allow read: if true;
+      allow create: if ownsTournament(request.resource.data.tournamentId);
+      allow update, delete: if ownsTournament(resource.data.tournamentId);
+    }
+
+    match /matches/{matchId} {
+      allow read: if true;
+      allow create: if ownsTournament(request.resource.data.tournamentId);
+      allow update, delete: if ownsTournament(resource.data.tournamentId);
+
+      match /innings/{inningsId} {
+        allow read: if true;
+        allow create, update, delete: if ownsTournament(
+          get(/databases/$(database)/documents/matches/$(matchId)).data.tournamentId
+        );
+      }
+    }
+  }
+}
