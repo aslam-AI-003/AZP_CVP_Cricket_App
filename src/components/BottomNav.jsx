@@ -10,7 +10,7 @@ const TABS = [
 
 export default function BottomNav({ base }) {
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-maroon/10 flex justify-around py-1.5 sm:hidden">
+    <nav className="fixed bottom-0 inset-x-0 z-40 bg-surface border-t border-white/5 flex justify-around py-1.5 sm:hidden">
       {TABS.map((t) => (
         <NavLink
           key={t.label}
@@ -18,7 +18,7 @@ export default function BottomNav({ base }) {
           end={t.end}
           className={({ isActive }) =>
             `flex flex-col items-center gap-0.5 px-3 py-1 text-xs font-medium ${
-              isActive ? "text-maroon" : "text-ink/50"
+              isActive ? "text-gold" : "text-text-dim"
             }`
           }
         >

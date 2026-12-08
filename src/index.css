@@ -8,6 +8,12 @@
   --color-gold: #e8a33d;
   --color-ink: #211a1a;
 
+  --color-bg: #0b0e16;
+  --color-surface: #141a27;
+  --color-surface-2: #1b2334;
+  --color-text: #f3f1ea;
+  --color-text-dim: #8c93a3;
+
   --font-heading: "Poppins", ui-sans-serif, system-ui, sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
 }

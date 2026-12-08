@@ -3,7 +3,7 @@ import { usePointsTable, useWhere } from "../../hooks/useFirestore"
 
 function StandingsTable({ rows }) {
   return (
-    <div className="bg-white rounded-2xl border border-maroon/10 overflow-hidden overflow-x-auto">
+    <div className="bg-surface rounded-2xl border border-white/5 overflow-hidden overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="bg-maroon text-cream text-xs">
@@ -18,14 +18,14 @@ function StandingsTable({ rows }) {
         </thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={r.team.id} className={i % 2 ? "bg-cream/60" : "bg-white"}>
+            <tr key={r.team.id} className={`text-text ${i % 2 ? "bg-white/[0.03]" : ""}`}>
               <td className="px-3 py-2 font-medium truncate max-w-[9rem]">{r.team.name}</td>
               <td className="px-2 py-2 text-center">{r.played}</td>
               <td className="px-2 py-2 text-center">{r.won}</td>
               <td className="px-2 py-2 text-center">{r.lost}</td>
               <td className="px-2 py-2 text-center">{r.tied}</td>
-              <td className="px-2 py-2 text-center font-bold text-maroon">{r.points}</td>
-              <td className="px-2 py-2 text-center">
+              <td className="px-2 py-2 text-center font-bold text-gold">{r.points}</td>
+              <td className="px-2 py-2 text-center text-text-dim">
                 {r.nrr > 0 ? "+" : ""}
                 {r.nrr.toFixed(3)}
               </td>
@@ -47,10 +47,10 @@ export default function PointsTable() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-      <h1 className="font-heading font-bold text-xl text-ink mb-4">Points Table</h1>
+      <h1 className="font-heading font-bold text-xl text-text mb-4">Points Table</h1>
       {groups.map((group) => (
         <section key={group.name || "all"}>
-          {group.name && <h2 className="font-heading font-semibold text-ink mb-2">Pool {group.name}</h2>}
+          {group.name && <h2 className="font-heading font-semibold text-text mb-2">Pool {group.name}</h2>}
           <StandingsTable rows={group.rows} />
         </section>
       ))}

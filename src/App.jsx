@@ -18,6 +18,7 @@ import TournamentHome from "./pages/public/TournamentHome"
 import MatchesList from "./pages/public/MatchesList"
 import MatchDetail from "./pages/public/MatchDetail"
 import PointsTable from "./pages/public/PointsTable"
+import Knockouts from "./pages/public/Knockouts"
 import Stats from "./pages/public/Stats"
 import Teams from "./pages/public/Teams"
 import TeamDetail from "./pages/public/TeamDetail"
@@ -67,6 +68,7 @@ export default function App() {
         <Route path="matches" element={<MatchesList />} />
         <Route path="matches/:matchId" element={<MatchDetail />} />
         <Route path="table" element={<PointsTable />} />
+        <Route path="knockouts" element={<Knockouts />} />
         <Route path="stats" element={<Stats />} />
         <Route path="teams" element={<Teams />} />
         <Route path="teams/:teamId" element={<TeamDetail />} />

@@ -12,9 +12,9 @@ const ROLE_LABEL = {
 
 function StatBox({ label, value }) {
   return (
-    <div className="bg-white rounded-xl border border-maroon/10 p-3 text-center">
-      <p className="font-heading font-bold text-lg text-maroon">{value}</p>
-      <p className="text-[10px] text-ink/50">{label}</p>
+    <div className="bg-surface rounded-xl border border-white/5 p-3 text-center">
+      <p className="font-heading font-bold text-lg text-gold">{value}</p>
+      <p className="text-[10px] text-text-dim">{label}</p>
     </div>
   )
 }
@@ -28,7 +28,7 @@ export default function PlayerProfile() {
   const career = usePlayerCareer(playerId, matches)
 
   if (player === undefined || !teams || !matches || !career) return null
-  if (!player) return <p className="max-w-3xl mx-auto px-4 py-6 text-ink/50">Player not found.</p>
+  if (!player) return <p className="max-w-3xl mx-auto px-4 py-6 text-text-dim">Player not found.</p>
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
   const team = teamsById[player.teamId]
@@ -38,8 +38,8 @@ export default function PlayerProfile() {
       <div className="flex items-center gap-4">
         <PlayerAvatar photo={player.photo} name={player.name} size={64} />
         <div>
-          <h1 className="font-heading font-bold text-xl text-ink">{player.name}</h1>
-          <p className="text-ink/50 text-sm">
+          <h1 className="font-heading font-bold text-xl text-text">{player.name}</h1>
+          <p className="text-text-dim text-sm">
             {ROLE_LABEL[player.role] || player.role}
             {team ? ` · ${team.name}` : ""}
           </p>
@@ -47,7 +47,7 @@ export default function PlayerProfile() {
       </div>
 
       <section>
-        <h2 className="font-heading font-semibold text-ink mb-2 text-sm">Batting</h2>
+        <h2 className="font-heading font-semibold text-text mb-2 text-sm">Batting</h2>
         <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
           <StatBox label="Matches" value={career.matches} />
           <StatBox label="Runs" value={career.runs} />
@@ -58,7 +58,7 @@ export default function PlayerProfile() {
       </section>
 
       <section>
-        <h2 className="font-heading font-semibold text-ink mb-2 text-sm">Bowling</h2>
+        <h2 className="font-heading font-semibold text-text mb-2 text-sm">Bowling</h2>
         <div className="grid grid-cols-3 gap-2">
           <StatBox label="Wickets" value={career.wickets} />
           <StatBox label="Economy" value={career.economy} />
@@ -67,9 +67,9 @@ export default function PlayerProfile() {
       </section>
 
       <section>
-        <h2 className="font-heading font-semibold text-ink mb-2 text-sm">Match Log</h2>
+        <h2 className="font-heading font-semibold text-text mb-2 text-sm">Match Log</h2>
         {career.log.length === 0 ? (
-          <p className="text-ink/40 text-sm">No matches played yet.</p>
+          <p className="text-text-dim text-sm">No matches played yet.</p>
         ) : (
           <div className="space-y-2">
             {career.log.map((entry, i) => {
@@ -78,17 +78,17 @@ export default function PlayerProfile() {
                 <Link
                   key={i}
                   to={`${base}/matches/${entry.matchId}`}
-                  className="block bg-white rounded-xl border border-maroon/10 p-3 hover:border-maroon/30"
+                  className="block bg-surface rounded-xl border border-white/5 p-3 hover:border-maroon/40"
                 >
-                  <p className="text-xs text-ink/50 mb-1">vs {teamsById[opponentId]?.name || "Opponent"}</p>
+                  <p className="text-xs text-text-dim mb-1">vs {teamsById[opponentId]?.name || "Opponent"}</p>
                   <div className="flex gap-4 text-sm">
                     {entry.bat && (
-                      <span className="font-semibold text-ink">
+                      <span className="font-semibold text-text">
                         {entry.bat.runs} ({entry.bat.balls})
                       </span>
                     )}
                     {entry.bowl && (
-                      <span className="font-semibold text-ink">
+                      <span className="font-semibold text-text">
                         {entry.bowl.wickets}/{entry.bowl.runs} ({formatOvers(entry.bowl.legalBalls)})
                       </span>
                     )}

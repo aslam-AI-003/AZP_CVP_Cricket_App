@@ -20,10 +20,7 @@ export default function PlayerAvatar({ photo, name, size = 44 }) {
   }
 
   return (
-    <div
-      style={style}
-      className="rounded-full bg-maroon/10 text-maroon font-bold flex items-center justify-center shrink-0"
-    >
+    <div style={style} className="rounded-full bg-maroon text-cream font-bold flex items-center justify-center shrink-0">
       {initials}
     </div>
   )

@@ -19,7 +19,7 @@ export default function MatchesList() {
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">
-      <h1 className="font-heading font-bold text-xl text-ink mb-4">Matches</h1>
+      <h1 className="font-heading font-bold text-xl text-text mb-4">Matches</h1>
       <div className="flex gap-2 mb-4">
         {[
           ["upcoming", "Upcoming"],
@@ -29,7 +29,7 @@ export default function MatchesList() {
             key={key}
             onClick={() => setTab(key)}
             className={`px-4 py-1.5 rounded-full text-sm font-semibold border ${
-              tab === key ? "bg-maroon text-white border-maroon" : "border-maroon/20 text-ink/60"
+              tab === key ? "bg-maroon text-white border-maroon" : "border-white/10 text-text-dim"
             }`}
           >
             {label}
@@ -38,7 +38,7 @@ export default function MatchesList() {
       </div>
 
       {shown.length === 0 ? (
-        <p className="text-ink/50 text-sm">Nothing here yet.</p>
+        <p className="text-text-dim text-sm">Nothing here yet.</p>
       ) : (
         <div className="grid sm:grid-cols-2 gap-3">
           {shown.map((m) => (
