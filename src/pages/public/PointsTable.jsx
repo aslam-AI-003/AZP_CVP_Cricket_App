@@ -1,44 +1,59 @@
 import { useOutletContext } from "react-router-dom"
-import { useWhere } from "../../hooks/useFirestore"
-import { computePointsTable } from "../../lib/aggregate"
+import { usePointsTable, useWhere } from "../../hooks/useFirestore"
+
+function StandingsTable({ rows }) {
+  return (
+    <div className="bg-white rounded-2xl border border-maroon/10 overflow-hidden overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="bg-maroon text-cream text-xs">
+            <th className="text-left px-3 py-2 font-semibold">Team</th>
+            <th className="px-2 py-2 font-semibold">P</th>
+            <th className="px-2 py-2 font-semibold">W</th>
+            <th className="px-2 py-2 font-semibold">L</th>
+            <th className="px-2 py-2 font-semibold">T</th>
+            <th className="px-2 py-2 font-semibold">Pts</th>
+            <th className="px-2 py-2 font-semibold">NRR</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.team.id} className={i % 2 ? "bg-cream/60" : "bg-white"}>
+              <td className="px-3 py-2 font-medium truncate max-w-[9rem]">{r.team.name}</td>
+              <td className="px-2 py-2 text-center">{r.played}</td>
+              <td className="px-2 py-2 text-center">{r.won}</td>
+              <td className="px-2 py-2 text-center">{r.lost}</td>
+              <td className="px-2 py-2 text-center">{r.tied}</td>
+              <td className="px-2 py-2 text-center font-bold text-maroon">{r.points}</td>
+              <td className="px-2 py-2 text-center">
+                {r.nrr > 0 ? "+" : ""}
+                {r.nrr.toFixed(3)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
 
 export default function PointsTable() {
   const { tournament } = useOutletContext()
   const teams = useWhere("teams", "tournamentId", tournament.id)
   const matches = useWhere("matches", "tournamentId", tournament.id)
+  const groups = usePointsTable(teams, matches)
 
-  if (!teams || !matches) return null
-  const rows = computePointsTable(teams, matches)
+  if (!teams || !matches || !groups) return null
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6">
+    <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
       <h1 className="font-heading font-bold text-xl text-ink mb-4">Points Table</h1>
-      <div className="bg-white rounded-2xl border border-maroon/10 overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="bg-maroon text-cream text-xs">
-              <th className="text-left px-3 py-2 font-semibold">Team</th>
-              <th className="px-2 py-2 font-semibold">P</th>
-              <th className="px-2 py-2 font-semibold">W</th>
-              <th className="px-2 py-2 font-semibold">L</th>
-              <th className="px-2 py-2 font-semibold">T</th>
-              <th className="px-2 py-2 font-semibold">Pts</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.team.id} className={i % 2 ? "bg-cream/60" : "bg-white"}>
-                <td className="px-3 py-2 font-medium truncate max-w-[9rem]">{r.team.name}</td>
-                <td className="px-2 py-2 text-center">{r.played}</td>
-                <td className="px-2 py-2 text-center">{r.won}</td>
-                <td className="px-2 py-2 text-center">{r.lost}</td>
-                <td className="px-2 py-2 text-center">{r.tied}</td>
-                <td className="px-2 py-2 text-center font-bold text-maroon">{r.points}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {groups.map((group) => (
+        <section key={group.name || "all"}>
+          {group.name && <h2 className="font-heading font-semibold text-ink mb-2">Pool {group.name}</h2>}
+          <StandingsTable rows={group.rows} />
+        </section>
+      ))}
     </div>
   )
 }

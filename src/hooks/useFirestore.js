@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { subscribeDoc, subscribeInnings, subscribeWhere } from "../firebase"
-import { computeLeaderboard } from "../lib/aggregate"
+import { computeLeaderboard, computePlayerCareer, computePointsTable } from "../lib/aggregate"
 
 export function useDoc(path, id) {
   const [data, setData] = useState(undefined)
@@ -41,6 +41,38 @@ export function useLeaderboard(matches) {
       cancelled = true
     }
   }, [matches])
+  return data
+}
+
+export function usePointsTable(teams, matches) {
+  const [data, setData] = useState(undefined)
+  useEffect(() => {
+    if (!teams || !matches) return
+    setData(undefined)
+    let cancelled = false
+    computePointsTable(teams, matches).then((result) => {
+      if (!cancelled) setData(result)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [teams, matches])
+  return data
+}
+
+export function usePlayerCareer(playerId, matches) {
+  const [data, setData] = useState(undefined)
+  useEffect(() => {
+    if (!playerId || !matches) return
+    setData(undefined)
+    let cancelled = false
+    computePlayerCareer(playerId, matches).then((result) => {
+      if (!cancelled) setData(result)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [playerId, matches])
   return data
 }
 

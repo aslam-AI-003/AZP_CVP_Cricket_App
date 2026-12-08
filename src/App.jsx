@@ -21,6 +21,7 @@ import PointsTable from "./pages/public/PointsTable"
 import Stats from "./pages/public/Stats"
 import Teams from "./pages/public/Teams"
 import TeamDetail from "./pages/public/TeamDetail"
+import PlayerProfile from "./pages/public/PlayerProfile"
 import Rules from "./pages/public/Rules"
 
 export default function App() {
@@ -69,6 +70,7 @@ export default function App() {
         <Route path="stats" element={<Stats />} />
         <Route path="teams" element={<Teams />} />
         <Route path="teams/:teamId" element={<TeamDetail />} />
+        <Route path="players/:playerId" element={<PlayerProfile />} />
         <Route path="rules" element={<Rules />} />
       </Route>
     </Routes>

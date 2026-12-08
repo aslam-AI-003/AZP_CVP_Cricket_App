@@ -33,7 +33,7 @@ export default function MatchCard({ base, match, teamsById }) {
       className="block bg-white rounded-2xl border border-maroon/10 shadow-sm p-4 hover:border-maroon/30 transition-colors"
     >
       <div className="flex items-center justify-between mb-2">
-        <span className="text-xs text-ink/50">{match.name || "Match"}</span>
+        <span className="text-xs text-ink/50">{match.stage === "knockout" ? `🏆 ${match.round || "Knockout"}` : match.name || "Match"}</span>
         <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full uppercase ${STATUS_STYLE[match.status]}`}>
           {match.status === "live" ? "🔴 Live" : match.status}
         </span>

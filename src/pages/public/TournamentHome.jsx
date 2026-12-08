@@ -1,4 +1,4 @@
-import { useOutletContext } from "react-router-dom"
+import { Link, useOutletContext } from "react-router-dom"
 import { useWhere } from "../../hooks/useFirestore"
 import MatchCard from "../../components/MatchCard"
 import PlayerAvatar from "../../components/PlayerAvatar"
@@ -89,12 +89,12 @@ export default function TournamentHome() {
                   const player = playersById[row.playerId]
                   if (!player) return null
                   return (
-                    <div key={row.playerId} className="flex items-center gap-2">
+                    <Link key={row.playerId} to={`${base}/players/${row.playerId}`} className="flex items-center gap-2">
                       <span className="text-ink/40 text-xs w-4">{i + 1}</span>
                       <PlayerAvatar photo={player.photo} name={player.name} size={32} />
                       <span className="flex-1 text-sm font-medium truncate">{player.name}</span>
                       <span className="text-sm font-bold text-maroon">{row.runs}</span>
-                    </div>
+                    </Link>
                   )
                 })}
               </div>
@@ -110,12 +110,12 @@ export default function TournamentHome() {
                   const player = playersById[row.playerId]
                   if (!player) return null
                   return (
-                    <div key={row.playerId} className="flex items-center gap-2">
+                    <Link key={row.playerId} to={`${base}/players/${row.playerId}`} className="flex items-center gap-2">
                       <span className="text-ink/40 text-xs w-4">{i + 1}</span>
                       <PlayerAvatar photo={player.photo} name={player.name} size={32} />
                       <span className="flex-1 text-sm font-medium truncate">{player.name}</span>
                       <span className="text-sm font-bold text-maroon">{row.wickets}</span>
-                    </div>
+                    </Link>
                   )
                 })}
               </div>

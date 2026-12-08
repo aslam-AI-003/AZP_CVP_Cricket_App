@@ -1,17 +1,44 @@
 import { getInnings } from "../firebase"
-import { deriveInnings } from "./cricket"
+import { deriveInnings, economy, strikeRate } from "./cricket"
 
-export function computePointsTable(teams, matches) {
+function nrr(runsFor, ballsFor, runsAgainst, ballsAgainst) {
+  const oversFor = ballsFor / 6
+  const oversAgainst = ballsAgainst / 6
+  if (!oversFor || !oversAgainst) return 0
+  return runsFor / oversFor - runsAgainst / oversAgainst
+}
+
+function bowlingFigures(wickets, runs) {
+  return wickets > 0 || runs > 0 ? `${wickets}/${runs}` : "-"
+}
+
+// Points table with Net Run Rate, computed from completed group-stage matches
+// (knockout matches don't feed the table). Returns one group per pool —
+// [{ name: null, rows }] when no team has a pool assigned.
+export async function computePointsTable(teams, matches) {
   const table = new Map()
   for (const team of teams) {
-    table.set(team.id, { team, played: 0, won: 0, lost: 0, tied: 0, points: 0 })
+    table.set(team.id, {
+      team,
+      played: 0,
+      won: 0,
+      lost: 0,
+      tied: 0,
+      points: 0,
+      runsFor: 0,
+      ballsFor: 0,
+      runsAgainst: 0,
+      ballsAgainst: 0,
+    })
   }
 
-  for (const match of matches) {
-    if (match.status !== "completed" || !match.result) continue
+  const completed = matches.filter((m) => m.status === "completed" && m.result && (m.stage || "group") === "group")
+  const allInnings = await Promise.all(completed.map((m) => getInnings(m.id)))
+
+  completed.forEach((match, idx) => {
     const rowA = table.get(match.teamAId)
     const rowB = table.get(match.teamBId)
-    if (!rowA || !rowB) continue
+    if (!rowA || !rowB) return
 
     rowA.played += 1
     rowB.played += 1
@@ -30,41 +57,178 @@ export function computePointsTable(teams, matches) {
       rowB.points += 2
       rowA.lost += 1
     }
+
+    for (const innings of allInnings[idx]) {
+      const derived = deriveInnings(innings.timeline || [], innings.openingStrikerId, innings.openingNonStrikerId)
+      const battingRow = table.get(innings.battingTeamId)
+      const bowlingRow = table.get(innings.bowlingTeamId)
+      if (battingRow) {
+        battingRow.runsFor += derived.totalRuns
+        battingRow.ballsFor += derived.legalBalls
+      }
+      if (bowlingRow) {
+        bowlingRow.runsAgainst += derived.totalRuns
+        bowlingRow.ballsAgainst += derived.legalBalls
+      }
+    }
+  })
+
+  const rows = [...table.values()].map((r) => ({
+    ...r,
+    nrr: nrr(r.runsFor, r.ballsFor, r.runsAgainst, r.ballsAgainst),
+  }))
+  const byPoints = (a, b) => b.points - a.points || b.nrr - a.nrr
+
+  const poolNames = [...new Set(teams.map((t) => t.pool).filter(Boolean))].sort()
+  if (poolNames.length === 0) {
+    return [{ name: null, rows: rows.sort(byPoints) }]
   }
 
-  return [...table.values()].sort((a, b) => b.points - a.points || b.won - a.won)
+  const groups = poolNames.map((name) => ({
+    name,
+    rows: rows.filter((r) => r.team.pool === name).sort(byPoints),
+  }))
+  const unassigned = rows.filter((r) => !r.team.pool)
+  if (unassigned.length > 0) groups.push({ name: "Unassigned", rows: unassigned.sort(byPoints) })
+  return groups
 }
 
-// Fetches innings for every completed match (one-time, small-tournament scale)
-// and aggregates total runs/wickets per player for the Stats leaderboard.
+// Career-wide per-player aggregates across every completed match, for the
+// Stats leaderboards (most runs / most wickets, with SR, economy, etc).
 export async function computeLeaderboard(matches) {
   const completed = matches.filter((m) => m.status === "completed")
   const allInnings = await Promise.all(completed.map((m) => getInnings(m.id)))
 
-  const runsByPlayer = new Map()
-  const wicketsByPlayer = new Map()
+  const stats = new Map()
+  function ensure(id) {
+    if (!stats.has(id)) {
+      stats.set(id, {
+        playerId: id,
+        matchIds: new Set(),
+        runs: 0,
+        balls: 0,
+        fours: 0,
+        sixes: 0,
+        highScore: 0,
+        wickets: 0,
+        runsConceded: 0,
+        ballsBowled: 0,
+        bestWickets: 0,
+        bestRunsConceded: 0,
+      })
+    }
+    return stats.get(id)
+  }
 
-  for (const inningsList of allInnings) {
+  allInnings.forEach((inningsList, idx) => {
+    const matchId = completed[idx].id
     for (const innings of inningsList) {
       const derived = deriveInnings(innings.timeline || [], innings.openingStrikerId, innings.openingNonStrikerId)
       for (const bat of derived.battingCard) {
         if (!bat.playerId) continue
-        runsByPlayer.set(bat.playerId, (runsByPlayer.get(bat.playerId) || 0) + bat.runs)
+        const s = ensure(bat.playerId)
+        s.matchIds.add(matchId)
+        s.runs += bat.runs
+        s.balls += bat.balls
+        s.fours += bat.fours
+        s.sixes += bat.sixes
+        if (bat.runs > s.highScore) s.highScore = bat.runs
       }
       for (const bowl of derived.bowlingCard) {
         if (!bowl.playerId) continue
-        wicketsByPlayer.set(bowl.playerId, (wicketsByPlayer.get(bowl.playerId) || 0) + bowl.wickets)
+        const s = ensure(bowl.playerId)
+        s.matchIds.add(matchId)
+        s.wickets += bowl.wickets
+        s.runsConceded += bowl.runs
+        s.ballsBowled += bowl.legalBalls
+        if (bowl.wickets > s.bestWickets || (bowl.wickets === s.bestWickets && bowl.runs < s.bestRunsConceded)) {
+          s.bestWickets = bowl.wickets
+          s.bestRunsConceded = bowl.runs
+        }
       }
+    }
+  })
+
+  const rows = [...stats.values()].map((s) => ({
+    playerId: s.playerId,
+    matches: s.matchIds.size,
+    runs: s.runs,
+    balls: s.balls,
+    fours: s.fours,
+    sixes: s.sixes,
+    highScore: s.highScore,
+    strikeRate: strikeRate(s.runs, s.balls),
+    wickets: s.wickets,
+    runsConceded: s.runsConceded,
+    ballsBowled: s.ballsBowled,
+    economy: economy(s.runsConceded, s.ballsBowled),
+    bestBowling: bowlingFigures(s.bestWickets, s.bestRunsConceded),
+  }))
+
+  return {
+    topRuns: rows.filter((r) => r.runs > 0).sort((a, b) => b.runs - a.runs),
+    topWickets: rows.filter((r) => r.wickets > 0).sort((a, b) => b.wickets - a.wickets),
+  }
+}
+
+// One player's full career: totals plus a match-by-match log, for the player profile page.
+export async function computePlayerCareer(playerId, matches) {
+  const completed = matches.filter((m) => m.status === "completed")
+  const matchIds = new Set()
+  const log = []
+  let runs = 0,
+    balls = 0,
+    fours = 0,
+    sixes = 0,
+    highScore = 0,
+    wickets = 0,
+    runsConceded = 0,
+    ballsBowled = 0,
+    bestWickets = 0,
+    bestRunsConceded = 0
+
+  for (const match of completed) {
+    const inningsList = await getInnings(match.id)
+    for (const innings of inningsList) {
+      const derived = deriveInnings(innings.timeline || [], innings.openingStrikerId, innings.openingNonStrikerId)
+      const bat = derived.battingCard.find((b) => b.playerId === playerId)
+      const bowl = derived.bowlingCard.find((b) => b.playerId === playerId)
+      if (!bat && !bowl) continue
+
+      matchIds.add(match.id)
+      if (bat) {
+        runs += bat.runs
+        balls += bat.balls
+        fours += bat.fours
+        sixes += bat.sixes
+        if (bat.runs > highScore) highScore = bat.runs
+      }
+      if (bowl) {
+        wickets += bowl.wickets
+        runsConceded += bowl.runs
+        ballsBowled += bowl.legalBalls
+        if (bowl.wickets > bestWickets || (bowl.wickets === bestWickets && bowl.runs < bestRunsConceded)) {
+          bestWickets = bowl.wickets
+          bestRunsConceded = bowl.runs
+        }
+      }
+      log.push({ matchId: match.id, teamAId: match.teamAId, teamBId: match.teamBId, bat, bowl })
     }
   }
 
-  const topRuns = [...runsByPlayer.entries()]
-    .map(([playerId, runs]) => ({ playerId, runs }))
-    .sort((a, b) => b.runs - a.runs)
-
-  const topWickets = [...wicketsByPlayer.entries()]
-    .map(([playerId, wickets]) => ({ playerId, wickets }))
-    .sort((a, b) => b.wickets - a.wickets)
-
-  return { topRuns, topWickets }
+  return {
+    matches: matchIds.size,
+    runs,
+    balls,
+    fours,
+    sixes,
+    highScore,
+    strikeRate: strikeRate(runs, balls),
+    wickets,
+    runsConceded,
+    ballsBowled,
+    economy: economy(runsConceded, ballsBowled),
+    bestBowling: bowlingFigures(bestWickets, bestRunsConceded),
+    log: log.reverse(),
+  }
 }

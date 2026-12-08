@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom"
+import { Link, useOutletContext, useParams } from "react-router-dom"
 import { useWhere, useDoc } from "../../hooks/useFirestore"
 import PlayerAvatar from "../../components/PlayerAvatar"
 
@@ -11,6 +11,7 @@ const ROLE_LABEL = {
 
 export default function TeamDetail() {
   const { teamId } = useParams()
+  const { base } = useOutletContext()
   const team = useDoc("teams", teamId)
   const players = useWhere("players", "teamId", teamId)
 
@@ -27,13 +28,17 @@ export default function TeamDetail() {
       ) : (
         <div className="grid sm:grid-cols-2 gap-3">
           {players.map((p) => (
-            <div key={p.id} className="bg-white rounded-2xl border border-maroon/10 p-3 flex items-center gap-3">
+            <Link
+              key={p.id}
+              to={`${base}/players/${p.id}`}
+              className="bg-white rounded-2xl border border-maroon/10 p-3 flex items-center gap-3 hover:border-maroon/30"
+            >
               <PlayerAvatar photo={p.photo} name={p.name} size={52} />
               <div>
                 <p className="font-semibold text-ink">{p.name}</p>
                 <p className="text-xs text-ink/50">{ROLE_LABEL[p.role] || p.role}</p>
               </div>
-            </div>
+            </Link>
           ))}
         </div>
       )}

@@ -13,6 +13,8 @@ export default function AdminMatches() {
   const [overs, setOvers] = useState(20)
   const [date, setDate] = useState("")
   const [venue, setVenue] = useState("")
+  const [stage, setStage] = useState("group")
+  const [round, setRound] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
 
@@ -30,11 +32,14 @@ export default function AdminMatches() {
         oversLimit: Number(overs) || 20,
         date,
         venue: venue.trim(),
+        stage,
+        round: stage === "knockout" ? round.trim() : "",
       })
       setTeamAId("")
       setTeamBId("")
       setDate("")
       setVenue("")
+      setRound("")
     } finally {
       setSubmitting(false)
     }
@@ -98,6 +103,24 @@ export default function AdminMatches() {
             className="flex-1 min-w-[140px] border border-maroon/20 rounded-lg px-3 py-2 text-sm"
           />
         </div>
+        <div className="flex flex-wrap gap-2">
+          <select
+            value={stage}
+            onChange={(e) => setStage(e.target.value)}
+            className="border border-maroon/20 rounded-lg px-3 py-2 text-sm"
+          >
+            <option value="group">Group stage</option>
+            <option value="knockout">Knockout</option>
+          </select>
+          {stage === "knockout" && (
+            <input
+              value={round}
+              onChange={(e) => setRound(e.target.value)}
+              placeholder="Round (e.g. Semi Final 1, Final)"
+              className="flex-1 min-w-[160px] border border-maroon/20 rounded-lg px-3 py-2 text-sm"
+            />
+          )}
+        </div>
         {error && <p className="text-maroon text-sm">{error}</p>}
         <button
           disabled={submitting || teams.length < 2}
@@ -136,6 +159,7 @@ export default function AdminMatches() {
               </div>
               <p className="text-xs text-ink/50 mt-1">
                 {m.date || "Date TBD"} · {m.oversLimit} overs{m.venue ? ` · ${m.venue}` : ""}
+                {m.stage === "knockout" ? ` · 🏆 ${m.round || "Knockout"}` : ""}
               </p>
               {m.result?.desc && <p className="text-xs text-maroon mt-1">{m.result.desc}</p>}
             </Link>
