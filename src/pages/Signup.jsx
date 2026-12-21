@@ -48,6 +48,8 @@ export default function Signup() {
         slug: finalSlug,
         venue: venue.trim(),
         oversLimit: Number(overs) || 6,
+        squadSize: 6,
+        extraPlayerRule: "impact",
         rulesText: "",
         prizesText: "",
       })

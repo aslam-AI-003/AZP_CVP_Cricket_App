@@ -49,6 +49,15 @@ export default function AdminPlayers() {
   if (teams === undefined || players === undefined) return null
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
+  const squadSize = tournament.squadSize || 6
+  const extraPlayerRule = tournament.extraPlayerRule || "impact"
+  const extraIds = new Set()
+  for (const team of teams) {
+    const teamPlayers = players
+      .filter((p) => p.teamId === team.id)
+      .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
+    for (const p of teamPlayers.slice(squadSize)) extraIds.add(p.id)
+  }
 
   return (
     <div className="space-y-4">
@@ -110,7 +119,14 @@ export default function AdminPlayers() {
             <div key={p.id} className="bg-white rounded-xl border border-maroon/10 p-3 flex items-center gap-3">
               <PlayerAvatar photo={p.photo} name={p.name} size={44} />
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-ink truncate">{p.name}</p>
+                <p className="font-medium text-ink truncate flex items-center gap-2">
+                  {p.name}
+                  {extraIds.has(p.id) && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-gold/20 text-maroon shrink-0">
+                      {extraPlayerRule === "substitute" ? "Substitute" : "Impact Player"}
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs text-ink/50">
                   {teamsById[p.teamId]?.name} · {ROLES.find(([k]) => k === p.role)?.[1] || p.role}
                 </p>

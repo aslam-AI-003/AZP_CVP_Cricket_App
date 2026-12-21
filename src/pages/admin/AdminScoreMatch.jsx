@@ -4,6 +4,17 @@ import { useDoc, useInnings, useWhere } from "../../hooks/useFirestore"
 import { createInnings, updateInnings, updateMatch } from "../../firebase"
 import { deriveInnings, formatOvers, matchResultText, WICKET_TYPES } from "../../lib/cricket"
 
+// Impact Player rule: any registered player can bat/bowl (no restriction).
+// Substitute rule: only the first `squadSize` registered players are eligible —
+// the extra player is a fielding-only substitute per Law 24, never selectable here.
+function eligiblePlayers(teamPlayers, tournament) {
+  if (tournament.extraPlayerRule !== "substitute") return teamPlayers
+  const limit = tournament.squadSize || 6
+  return [...teamPlayers]
+    .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
+    .slice(0, limit)
+}
+
 function buildScoreSummary(match, derivedList) {
   const summary = {}
   for (const inn of derivedList) {
@@ -62,6 +73,7 @@ const EXTRA_RUN_BUTTONS = [1, 2, 4]
 
 export default function AdminScoreMatch() {
   const { tournamentId, matchId } = useParams()
+  const tournament = useDoc("tournaments", tournamentId)
   const match = useDoc("matches", matchId)
   const teams = useWhere("teams", "tournamentId", tournamentId)
   const players = useWhere("players", "tournamentId", tournamentId)
@@ -77,7 +89,7 @@ export default function AdminScoreMatch() {
   const [byePanel, setByePanel] = useState(null) // 'b' | 'lb' | null
   const [pomId, setPomId] = useState("")
 
-  const loading = match === undefined || !teams || !players || innings === undefined
+  const loading = match === undefined || tournament === undefined || !teams || !players || innings === undefined
 
   const derivedList = (innings || []).map((inn) => ({
     ...inn,
@@ -104,8 +116,8 @@ export default function AdminScoreMatch() {
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
   const playersById = Object.fromEntries(players.map((p) => [p.id, p]))
-  const teamAPlayers = players.filter((p) => p.teamId === match.teamAId)
-  const teamBPlayers = players.filter((p) => p.teamId === match.teamBId)
+  const teamAPlayers = eligiblePlayers(players.filter((p) => p.teamId === match.teamAId), tournament)
+  const teamBPlayers = eligiblePlayers(players.filter((p) => p.teamId === match.teamBId), tournament)
 
   const currentInnings = derivedList.find((i) => !i.isComplete)
   const completedInnings = derivedList.filter((i) => i.isComplete)
@@ -153,7 +165,9 @@ export default function AdminScoreMatch() {
     const a = { ...inn1.derived, battingTeamId: inn1.battingTeamId }
     const b = { ...inn2.derived, battingTeamId: inn2.battingTeamId }
     const teamNames = { [match.teamAId]: teamsById[match.teamAId]?.name, [match.teamBId]: teamsById[match.teamBId]?.name }
-    const result = matchResultText(a, b, match.teamAId, match.teamBId, teamNames)
+    const secondBattingSquad = eligiblePlayers(players.filter((p) => p.teamId === inn2.battingTeamId), tournament)
+    const maxWickets = Math.max(secondBattingSquad.length - 1, 1)
+    const result = matchResultText(a, b, match.teamAId, match.teamBId, teamNames, maxWickets)
     await updateMatch(matchId, {
       status: "completed",
       result,
@@ -184,8 +198,8 @@ export default function AdminScoreMatch() {
   if (!currentInnings && completedInnings.length === 1) {
     const first = completedInnings[0]
     const battingTeamId = first.bowlingTeamId
-    const battingPlayers = players.filter((p) => p.teamId === battingTeamId)
-    const bowlingPlayers = players.filter((p) => p.teamId === first.battingTeamId)
+    const battingPlayers = eligiblePlayers(players.filter((p) => p.teamId === battingTeamId), tournament)
+    const bowlingPlayers = eligiblePlayers(players.filter((p) => p.teamId === first.battingTeamId), tournament)
     return (
       <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
         <ScoreHeader match={match} teamsById={teamsById} tournamentId={tournamentId} />
@@ -236,14 +250,16 @@ export default function AdminScoreMatch() {
   // ---------- Live scoring ----------
   const d = currentInnings.derived
   const effectiveBowlerId = bowlerId || d.currentBowlerId || currentInnings.openingBowlerId
-  const bowlingTeamPlayers = players.filter((p) => p.teamId === currentInnings.bowlingTeamId)
-  const battingTeamPlayers = players.filter((p) => p.teamId === currentInnings.battingTeamId)
+  const bowlingTeamPlayers = eligiblePlayers(players.filter((p) => p.teamId === currentInnings.bowlingTeamId), tournament)
+  const battingTeamPlayers = eligiblePlayers(players.filter((p) => p.teamId === currentInnings.battingTeamId), tournament)
   const outIds = new Set(d.battingCard.filter((b) => b.isOut).map((b) => b.playerId))
   const availableBatsmen = battingTeamPlayers.filter((p) => !outIds.has(p.id) && p.id !== d.strikerId && p.id !== d.nonStrikerId)
   const nameOf = (id) => playersById[id]?.name || "—"
-  const allOut = d.wickets >= 10
+  // a team can only lose wickets down to one fewer than its registered squad size (always 2 batsmen on the crease)
+  const allOutThreshold = Math.max(battingTeamPlayers.length - 1, 1)
+  const allOut = d.wickets >= allOutThreshold
   const oversUp = d.legalBalls >= (match.oversLimit || 20) * 6
-  const needsNewBatsman = wicketOpen && availableBatsmen.length > 0 && d.wickets < 9
+  const needsNewBatsman = wicketOpen && availableBatsmen.length > 0 && d.wickets + 1 < allOutThreshold
   const strikerStat = d.battingCard.find((b) => b.playerId === d.strikerId) || { runs: 0, balls: 0 }
   const nonStrikerStat = d.battingCard.find((b) => b.playerId === d.nonStrikerId) || { runs: 0, balls: 0 }
   const bowlerStat = d.bowlingCard.find((b) => b.playerId === effectiveBowlerId) || { runs: 0, wickets: 0, legalBalls: 0 }

@@ -229,12 +229,12 @@ export function ballDescription(ball) {
   return `${ball.runs} run${ball.runs === 1 ? "" : "s"}`
 }
 
-export function matchResultText(firstInnings, secondInnings, teamAId, teamBId, teamNames) {
+export function matchResultText(firstInnings, secondInnings, teamAId, teamBId, teamNames, maxWickets = 10) {
   const firstScore = firstInnings.totalRuns
   const secondScore = secondInnings.totalRuns
   const battingSecondId = secondInnings.battingTeamId
   if (secondScore > firstScore) {
-    const wicketsLeft = 10 - secondInnings.wickets
+    const wicketsLeft = maxWickets - secondInnings.wickets
     return {
       winnerId: battingSecondId,
       desc: `${teamNames[battingSecondId]} won by ${wicketsLeft} wicket${wicketsLeft === 1 ? "" : "s"}`,

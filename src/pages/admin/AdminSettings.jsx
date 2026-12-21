@@ -7,6 +7,8 @@ export default function AdminSettings() {
   const [name, setName] = useState(tournament.name || "")
   const [venue, setVenue] = useState(tournament.venue || "")
   const [oversLimit, setOversLimit] = useState(tournament.oversLimit || 6)
+  const [squadSize, setSquadSize] = useState(tournament.squadSize || 6)
+  const [extraPlayerRule, setExtraPlayerRule] = useState(tournament.extraPlayerRule || "impact")
   const [rulesText, setRulesText] = useState(tournament.rulesText || "")
   const [prizesText, setPrizesText] = useState(tournament.prizesText || "")
   const [saving, setSaving] = useState(false)
@@ -21,6 +23,8 @@ export default function AdminSettings() {
         name: name.trim(),
         venue: venue.trim(),
         oversLimit: Number(oversLimit) || 6,
+        squadSize: Number(squadSize) || 6,
+        extraPlayerRule,
         rulesText,
         prizesText,
       })
@@ -57,6 +61,33 @@ export default function AdminSettings() {
           onChange={(e) => setOversLimit(e.target.value)}
           className="w-32 border border-maroon/20 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-maroon"
         />
+      </div>
+      <div className="flex flex-wrap gap-4">
+        <div>
+          <label className="block text-xs font-medium text-ink/60 mb-1">Playing squad size</label>
+          <input
+            type="number"
+            min={2}
+            value={squadSize}
+            onChange={(e) => setSquadSize(e.target.value)}
+            className="w-24 border border-maroon/20 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-maroon"
+          />
+          <p className="text-[11px] text-ink/40 mt-1">e.g. 6 for 6-a-side</p>
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-ink/60 mb-1">Extra player rule</label>
+          <select
+            value={extraPlayerRule}
+            onChange={(e) => setExtraPlayerRule(e.target.value)}
+            className="border border-maroon/20 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-maroon"
+          >
+            <option value="impact">Impact Player (can bat/bowl)</option>
+            <option value="substitute">Substitute (fielding only)</option>
+          </select>
+          <p className="text-[11px] text-ink/40 mt-1">
+            Any player registered beyond the squad size above is the team's extra player
+          </p>
+        </div>
       </div>
       <div>
         <label className="block text-xs font-medium text-ink/60 mb-1">Prizes</label>
