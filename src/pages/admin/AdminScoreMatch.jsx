@@ -90,6 +90,15 @@ export default function AdminScoreMatch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [innings])
 
+  // A chase ends the instant the target is crossed — it doesn't wait for all overs.
+  useEffect(() => {
+    const chasing = derivedList.find((i) => !i.isComplete && i.target)
+    if (chasing && chasing.derived.totalRuns >= chasing.target) {
+      updateInnings(matchId, chasing.id, { isComplete: true })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [innings])
+
   if (loading) return null
   if (!match) return <p className="max-w-3xl mx-auto px-4 py-6 text-ink/50">Match not found.</p>
 
@@ -235,6 +244,9 @@ export default function AdminScoreMatch() {
   const allOut = d.wickets >= 10
   const oversUp = d.legalBalls >= (match.oversLimit || 20) * 6
   const needsNewBatsman = wicketOpen && availableBatsmen.length > 0 && d.wickets < 9
+  const strikerStat = d.battingCard.find((b) => b.playerId === d.strikerId) || { runs: 0, balls: 0 }
+  const nonStrikerStat = d.battingCard.find((b) => b.playerId === d.nonStrikerId) || { runs: 0, balls: 0 }
+  const bowlerStat = d.bowlingCard.find((b) => b.playerId === effectiveBowlerId) || { runs: 0, wickets: 0, legalBalls: 0 }
 
   async function recordBall(partial) {
     if (busy) return
@@ -302,13 +314,20 @@ export default function AdminScoreMatch() {
         {(allOut || oversUp) && <p className="text-xs font-semibold text-maroon mt-1">Innings over — tap End Innings</p>}
       </div>
 
-      <div className="bg-white rounded-xl border border-maroon/10 p-4 space-y-2">
-        <p className="text-sm">
-          <span className="font-semibold text-ink">{nameOf(d.strikerId)}*</span>{" "}
-          <span className="text-ink/60">& {nameOf(d.nonStrikerId)}</span>
-        </p>
-        <div className="flex items-center gap-2">
-          <label className="text-sm text-ink/60 shrink-0">Bowler:</label>
+      <div className="bg-white rounded-xl border border-maroon/10 p-4 space-y-1.5">
+        <div className="flex items-center justify-between text-sm">
+          <span className="font-semibold text-ink">{nameOf(d.strikerId)}*</span>
+          <span className="font-semibold text-maroon">
+            {strikerStat.runs} ({strikerStat.balls})
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-sm text-ink/60">
+          <span>{nameOf(d.nonStrikerId)}</span>
+          <span>
+            {nonStrikerStat.runs} ({nonStrikerStat.balls})
+          </span>
+        </div>
+        <div className="flex items-center gap-2 pt-2 border-t border-maroon/10">
           <select
             value={effectiveBowlerId || ""}
             onChange={(e) => setBowlerId(e.target.value)}
@@ -320,6 +339,9 @@ export default function AdminScoreMatch() {
               </option>
             ))}
           </select>
+          <span className="text-sm text-ink/60 shrink-0">
+            {bowlerStat.wickets}/{bowlerStat.runs} ({formatOvers(bowlerStat.legalBalls)})
+          </span>
         </div>
       </div>
 
