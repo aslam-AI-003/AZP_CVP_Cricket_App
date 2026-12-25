@@ -6,6 +6,8 @@ import { compressImageToDataUrl } from "../../lib/image"
 import PlayerAvatar from "../../components/PlayerAvatar"
 
 const SQUAD_EXPORT_TOURNAMENT_ID = "yOeCOqHZTKT5qMSEK0I1"
+const SQUAD_IMPORT_TOURNAMENT_ID = "01lswrkitxGdMMeqq6J0"
+const IMPORTABLE_PLAYER_ROLES = ["batsman", "bowler", "allrounder"]
 
 const ROLES = [
   ["batsman", "Batsman"],
@@ -13,6 +15,88 @@ const ROLES = [
   ["allrounder", "All-rounder"],
   ["keeper", "Wicketkeeper"],
 ]
+
+function parseCsvRows(text) {
+  const rows = []
+  let row = []
+  let field = ""
+  let quoted = false
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]
+    if (quoted) {
+      if (character === '"') {
+        if (text[index + 1] === '"') {
+          field += '"'
+          index += 1
+        } else {
+          quoted = false
+        }
+      } else {
+        field += character
+      }
+      continue
+    }
+
+    if (character === '"' && field.length === 0) {
+      quoted = true
+    } else if (character === ",") {
+      row.push(field)
+      field = ""
+    } else if (character === "\r" || character === "\n") {
+      row.push(field)
+      if (row.some((cell) => cell !== "")) rows.push(row)
+      row = []
+      field = ""
+      if (character === "\r" && text[index + 1] === "\n") index += 1
+    } else {
+      field += character
+    }
+  }
+
+  if (quoted) throw new Error("The CSV has an unclosed quoted field.")
+  if (field !== "" || row.length > 0) {
+    row.push(field)
+    if (row.some((cell) => cell !== "")) rows.push(row)
+  }
+  return rows
+}
+
+function parseSquadCsv(text) {
+  const [headerRow, ...dataRows] = parseCsvRows(text)
+  if (!headerRow) throw new Error("The CSV is empty.")
+
+  const headers = headerRow.map((header) => header.replace(/^\uFEFF/, "").trim().toLowerCase())
+  const teamNameIndex = headers.indexOf("team name")
+  const playerNameIndex = headers.indexOf("player name")
+  const roleIndex = headers.indexOf("role")
+  if (teamNameIndex < 0 || playerNameIndex < 0 || roleIndex < 0) {
+    throw new Error("CSV must include Team Name, Player Name, and Role columns.")
+  }
+
+  const players = dataRows.map((cells, index) => {
+    const teamName = cells[teamNameIndex] ?? ""
+    const playerName = cells[playerNameIndex] ?? ""
+    const role = cells[roleIndex] ?? ""
+    if (!teamName.trim() || !playerName.trim()) {
+      throw new Error(`CSV row ${index + 2} is missing a team name or player name.`)
+    }
+    if (!IMPORTABLE_PLAYER_ROLES.includes(role)) {
+      throw new Error(`CSV row ${index + 2} has an unsupported role: "${role}".`)
+    }
+    return { teamName, playerName, role }
+  })
+
+  const teamsByName = new Map()
+  for (const player of players) {
+    if (!teamsByName.has(player.teamName)) {
+      teamsByName.set(player.teamName, { name: player.teamName, players: [] })
+    }
+    teamsByName.get(player.teamName).players.push(player)
+  }
+
+  return { teams: [...teamsByName.values()], playerCount: players.length }
+}
 
 export default function AdminPlayers() {
   const { tournament } = useOutletContext()
@@ -29,6 +113,10 @@ export default function AdminPlayers() {
   const [exportError, setExportError] = useState("")
   const [exportSummary, setExportSummary] = useState(null)
   const [downloadUrl, setDownloadUrl] = useState("")
+  const [importFile, setImportFile] = useState(null)
+  const [importPreview, setImportPreview] = useState(null)
+  const [importError, setImportError] = useState("")
+  const [previewingImport, setPreviewingImport] = useState(false)
 
   const effectiveTeamId = teamId || teams?.[0]?.id || ""
 
@@ -117,6 +205,45 @@ export default function AdminPlayers() {
     }
   }
 
+  async function handlePreviewImport() {
+    setImportError("")
+    setImportPreview(null)
+    if (tournament.id !== SQUAD_IMPORT_TOURNAMENT_ID) {
+      setImportError("Preview is restricted to the configured destination tournament.")
+      return
+    }
+    if (!importFile) {
+      setImportError("Choose the CSV export of the Squad List worksheet.")
+      return
+    }
+    if (!importFile.name.toLowerCase().endsWith(".csv")) {
+      setImportError("Upload the CSV export of the Squad List worksheet; XLSX is not supported in this preview.")
+      return
+    }
+    if (!isFirebaseConfigured) {
+      setImportError("Firebase is not configured in this app build.")
+      return
+    }
+
+    setPreviewingImport(true)
+    try {
+      const source = parseSquadCsv(await importFile.text())
+      const [existingTeams, existingPlayers] = await Promise.all([
+        getWhere("teams", "tournamentId", SQUAD_IMPORT_TOURNAMENT_ID),
+        getWhere("players", "tournamentId", SQUAD_IMPORT_TOURNAMENT_ID),
+      ])
+      setImportPreview({
+        ...source,
+        existingTeamCount: existingTeams.length,
+        existingPlayerCount: existingPlayers.length,
+      })
+    } catch (previewFailure) {
+      setImportError(`Could not prepare the preview: ${previewFailure.message}`)
+    } finally {
+      setPreviewingImport(false)
+    }
+  }
+
   if (teams === undefined || players === undefined) return null
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
@@ -172,6 +299,75 @@ export default function AdminPlayers() {
                   Download CSV
                 </a>
               )}
+            </div>
+          )}
+        </section>
+      )}
+      {tournament.id === SQUAD_IMPORT_TOURNAMENT_ID && (
+        <section className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
+          <h2 className="font-semibold text-ink">New tournament squad import preview</h2>
+          <p className="text-xs text-ink/60">
+            Select the CSV export of the Squad List worksheet. Preview reads the new tournament&apos;s teams and players to detect existing records; it does not write anything. Source Player IDs are ignored.
+          </p>
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(event) => {
+              setImportFile(event.target.files?.[0] || null)
+              setImportPreview(null)
+              setImportError("")
+            }}
+            className="block w-full text-sm"
+          />
+          <button
+            type="button"
+            disabled={previewingImport || !importFile}
+            onClick={handlePreviewImport}
+            className="bg-maroon text-white font-semibold px-4 py-2 rounded-lg text-sm hover:bg-maroon-dark disabled:opacity-50"
+          >
+            {previewingImport ? "Checking destination..." : "Prepare import preview"}
+          </button>
+          {importError && <p role="alert" className="text-maroon text-sm">{importError}</p>}
+          {importPreview && (
+            <div className="space-y-3">
+              <p role="status" className="text-sm text-ink">
+                Source preview: {importPreview.teams.length} teams and {importPreview.playerCount} players
+                {" "}(expected 16 teams and 110 players).
+              </p>
+              {(importPreview.teams.length !== 16 || importPreview.playerCount !== 110) && (
+                <p role="alert" className="text-maroon text-sm">
+                  Source counts differ from expected. No records will be created during this preview.
+                </p>
+              )}
+              {(importPreview.existingTeamCount > 0 || importPreview.existingPlayerCount > 0) && (
+                <p role="alert" className="text-maroon text-sm">
+                  Preview blocked: destination already contains {importPreview.existingTeamCount} team(s) and {importPreview.existingPlayerCount} player(s). Stop to avoid duplicates.
+                </p>
+              )}
+              {importPreview.existingTeamCount === 0 && importPreview.existingPlayerCount === 0 && (
+                <p className="text-green-700 text-sm">
+                  Destination currently has no teams or players. This is only a preview; nothing has been imported.
+                </p>
+              )}
+              <div className="max-h-[28rem] overflow-auto rounded-lg border border-maroon/10 p-3 space-y-3">
+                {importPreview.teams.map((team) => (
+                  <section key={team.name}>
+                    <h3 className="font-semibold text-sm text-ink">
+                      {team.name} <span className="text-xs text-ink/50">({team.players.length})</span>
+                    </h3>
+                    <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                      {team.players.map((player, index) => (
+                        <li key={`${player.playerName}-${index}`} className="text-xs text-ink/70">
+                          {player.playerName} · {player.role}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </div>
+              <p className="text-xs text-ink/60">
+                Review this full list before approving any future import. This preview has no import action.
+              </p>
             </div>
           )}
         </section>
