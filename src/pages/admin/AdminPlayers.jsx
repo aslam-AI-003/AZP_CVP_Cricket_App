@@ -104,6 +104,58 @@ function parseSquadCsv(text) {
   return { teams: [...teamsByName.values()], playerCount: players.length }
 }
 
+function normalizeVerificationName(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : ""
+}
+
+function buildSquadVerificationReport(teams, players) {
+  const teamsById = new Map(teams.map((team) => [team.id, team]))
+  const playersByTeamId = new Map(teams.map((team) => [team.id, []]))
+  const unmatchedPlayers = []
+  const duplicateTeamGroups = new Map()
+  const duplicatePlayerGroups = new Map()
+
+  for (const team of teams) {
+    const key = normalizeVerificationName(team.name)
+    if (!key) continue
+    if (!duplicateTeamGroups.has(key)) duplicateTeamGroups.set(key, [])
+    duplicateTeamGroups.get(key).push(team)
+  }
+
+  for (const player of players) {
+    const team = teamsById.get(player.teamId)
+    if (team) {
+      playersByTeamId.get(team.id).push(player)
+    } else {
+      unmatchedPlayers.push(player)
+    }
+
+    const playerName = normalizeVerificationName(player.name)
+    if (!playerName) continue
+    const teamName = normalizeVerificationName(team?.name)
+    const teamScope = teamName || `unmatched:${player.teamId || ""}`
+    const key = `${teamScope}\u0000${playerName}`
+    if (!duplicatePlayerGroups.has(key)) duplicatePlayerGroups.set(key, [])
+    duplicatePlayerGroups.get(key).push({ ...player, teamName: team?.name || "" })
+  }
+
+  return {
+    teamCount: teams.length,
+    playerCount: players.length,
+    teams: teams
+      .map((team) => ({
+        ...team,
+        players: playersByTeamId.get(team.id).sort((a, b) =>
+          String(a.name || "").localeCompare(String(b.name || "")),
+        ),
+      }))
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
+    unmatchedPlayers,
+    duplicateTeams: [...duplicateTeamGroups.values()].filter((group) => group.length > 1),
+    duplicatePlayers: [...duplicatePlayerGroups.values()].filter((group) => group.length > 1),
+  }
+}
+
 export default function AdminPlayers() {
   const { tournament } = useOutletContext()
   const teams = useWhere("teams", "tournamentId", tournament.id)
@@ -126,6 +178,9 @@ export default function AdminPlayers() {
   const [importingSquad, setImportingSquad] = useState(false)
   const [importAttempted, setImportAttempted] = useState(false)
   const [importResult, setImportResult] = useState(null)
+  const [verificationReport, setVerificationReport] = useState(null)
+  const [verificationError, setVerificationError] = useState("")
+  const [verifyingSquad, setVerifyingSquad] = useState(false)
 
   const effectiveTeamId = teamId || teams?.[0]?.id || ""
 
@@ -292,6 +347,35 @@ export default function AdminPlayers() {
     }
   }
 
+  async function handleVerifySquad() {
+    setVerificationError("")
+    setVerificationReport(null)
+    if (tournament.id !== SQUAD_IMPORT_TOURNAMENT_ID) {
+      setVerificationError("Verification is restricted to the configured destination tournament.")
+      return
+    }
+    if (!isFirebaseConfigured) {
+      setVerificationError("Firebase is not configured in this app build.")
+      return
+    }
+
+    setVerifyingSquad(true)
+    try {
+      const [verifiedTeams, verifiedPlayers] = await Promise.all([
+        getWhere("teams", "tournamentId", SQUAD_IMPORT_TOURNAMENT_ID),
+        getWhere("players", "tournamentId", SQUAD_IMPORT_TOURNAMENT_ID),
+      ])
+      setVerificationReport({
+        ...buildSquadVerificationReport(verifiedTeams, verifiedPlayers),
+        verifiedAt: new Date().toISOString(),
+      })
+    } catch (verificationFailure) {
+      setVerificationError(`Could not read the destination records: ${verificationFailure.message}`)
+    } finally {
+      setVerifyingSquad(false)
+    }
+  }
+
   if (teams === undefined || players === undefined) return null
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
@@ -352,6 +436,90 @@ export default function AdminPlayers() {
         </section>
       )}
       {tournament.id === SQUAD_IMPORT_TOURNAMENT_ID && (
+        <>
+        <section className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
+          <h2 className="font-semibold text-ink">Read-only Firestore verification</h2>
+          <p className="text-xs text-ink/60">
+            Reads only this tournament&apos;s teams and players. Duplicate player names are checked within the same team name; names repeated across different teams are not treated as duplicates.
+          </p>
+          <button
+            type="button"
+            disabled={verifyingSquad}
+            onClick={handleVerifySquad}
+            className="bg-maroon text-white font-semibold px-4 py-2 rounded-lg text-sm hover:bg-maroon-dark disabled:opacity-50"
+          >
+            {verifyingSquad ? "Reading Firestore..." : "Run read-only verification"}
+          </button>
+          {verificationError && <p role="alert" className="text-maroon text-sm">{verificationError}</p>}
+          {verificationReport && (
+            <div className="space-y-3">
+              <p role="status" className="text-sm text-ink">
+                Read at {new Date(verificationReport.verifiedAt).toLocaleString()}: {verificationReport.teamCount} teams
+                {" and "}{verificationReport.playerCount} players (expected 16 and 110).
+              </p>
+              <p className="text-sm text-ink">
+                Unmatched players: {verificationReport.unmatchedPlayers.length}; duplicate team-name groups:{" "}
+                {verificationReport.duplicateTeams.length}; duplicate player-name groups:{" "}
+                {verificationReport.duplicatePlayers.length}.
+              </p>
+              <div className="max-h-[36rem] overflow-auto rounded-lg border border-maroon/10 p-3 space-y-3">
+                {verificationReport.teams.map((team) => (
+                  <section key={team.id}>
+                    <h3 className="font-semibold text-sm text-ink">
+                      {team.name || "(missing team name)"}{" "}
+                      <span className="text-xs text-ink/50">({team.players.length})</span>
+                    </h3>
+                    {team.players.length > 0 ? (
+                      <ul className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                        {team.players.map((player) => (
+                          <li key={player.id} className="text-xs text-ink/70">
+                            {player.name || "(missing player name)"} · {player.role || "(missing role)"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-ink/50">No linked players.</p>
+                    )}
+                  </section>
+                ))}
+                {verificationReport.unmatchedPlayers.length > 0 && (
+                  <section>
+                    <h3 className="font-semibold text-sm text-maroon">Players without a matching team</h3>
+                    <ul className="mt-1 space-y-1">
+                      {verificationReport.unmatchedPlayers.map((player) => (
+                        <li key={player.id} className="text-xs text-ink/70">
+                          {player.name || "(missing player name)"} · {player.role || "(missing role)"} · teamId:{" "}
+                          {player.teamId || "(missing)"}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {verificationReport.duplicateTeams.length > 0 && (
+                  <section>
+                    <h3 className="font-semibold text-sm text-maroon">Duplicate team names</h3>
+                    {verificationReport.duplicateTeams.map((group) => (
+                      <p key={normalizeVerificationName(group[0].name)} className="text-xs text-ink/70">
+                        {group.map((team) => `${team.name} (${team.id})`).join("; ")}
+                      </p>
+                    ))}
+                  </section>
+                )}
+                {verificationReport.duplicatePlayers.length > 0 && (
+                  <section>
+                    <h3 className="font-semibold text-sm text-maroon">Duplicate player names within a team</h3>
+                    {verificationReport.duplicatePlayers.map((group) => (
+                      <p key={`${group[0].teamName}-${normalizeVerificationName(group[0].name)}`} className="text-xs text-ink/70">
+                        {group[0].teamName || `Unmatched teamId ${group[0].teamId || "(missing)"}`}:{" "}
+                        {group.map((player) => `${player.name} (${player.id})`).join("; ")}
+                      </p>
+                    ))}
+                  </section>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
         <section className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
           <h2 className="font-semibold text-ink">New tournament squad import preview</h2>
           <p className="text-xs text-ink/60">
@@ -446,6 +614,7 @@ export default function AdminPlayers() {
             </div>
           )}
         </section>
+        </>
       )}
       <form onSubmit={handleAdd} className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
