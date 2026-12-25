@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react"
 import { useOutletContext } from "react-router-dom"
 import { useWhere } from "../../hooks/useFirestore"
-import { addPlayer, deletePlayer, getWhere, isFirebaseConfigured } from "../../firebase"
+import {
+  addPlayer,
+  deletePlayer,
+  getWhere,
+  importTournamentSquad,
+  isFirebaseConfigured,
+} from "../../firebase"
 import { compressImageToDataUrl } from "../../lib/image"
 import PlayerAvatar from "../../components/PlayerAvatar"
 
@@ -117,6 +123,9 @@ export default function AdminPlayers() {
   const [importPreview, setImportPreview] = useState(null)
   const [importError, setImportError] = useState("")
   const [previewingImport, setPreviewingImport] = useState(false)
+  const [importingSquad, setImportingSquad] = useState(false)
+  const [importAttempted, setImportAttempted] = useState(false)
+  const [importResult, setImportResult] = useState(null)
 
   const effectiveTeamId = teamId || teams?.[0]?.id || ""
 
@@ -208,6 +217,8 @@ export default function AdminPlayers() {
   async function handlePreviewImport() {
     setImportError("")
     setImportPreview(null)
+    setImportResult(null)
+    setImportAttempted(false)
     if (tournament.id !== SQUAD_IMPORT_TOURNAMENT_ID) {
       setImportError("Preview is restricted to the configured destination tournament.")
       return
@@ -241,6 +252,43 @@ export default function AdminPlayers() {
       setImportError(`Could not prepare the preview: ${previewFailure.message}`)
     } finally {
       setPreviewingImport(false)
+    }
+  }
+
+  async function handleImportSquad() {
+    setImportError("")
+    setImportResult(null)
+    if (
+      tournament.id !== SQUAD_IMPORT_TOURNAMENT_ID ||
+      !importPreview ||
+      importPreview.teams.length !== 16 ||
+      importPreview.playerCount !== 110 ||
+      importPreview.existingTeamCount !== 0 ||
+      importPreview.existingPlayerCount !== 0
+    ) {
+      setImportError("Import is blocked unless the verified 16-team, 110-player preview is complete and the destination is empty.")
+      return
+    }
+
+    const confirmed = window.confirm(
+      `Create 16 teams and 110 players in tournament ${SQUAD_IMPORT_TOURNAMENT_ID}? The destination will be rechecked immediately before writing.`,
+    )
+    if (!confirmed) return
+
+    setImportingSquad(true)
+    setImportAttempted(true)
+    try {
+      const result = await importTournamentSquad(SQUAD_IMPORT_TOURNAMENT_ID, importPreview.teams)
+      setImportResult(result)
+      setImportPreview((current) => ({
+        ...current,
+        existingTeamCount: result.teamCount,
+        existingPlayerCount: result.playerCount,
+      }))
+    } catch (importFailure) {
+      setImportError(importFailure.message)
+    } finally {
+      setImportingSquad(false)
     }
   }
 
@@ -307,7 +355,7 @@ export default function AdminPlayers() {
         <section className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
           <h2 className="font-semibold text-ink">New tournament squad import preview</h2>
           <p className="text-xs text-ink/60">
-            Select the CSV export of the Squad List worksheet. Preview reads the new tournament&apos;s teams and players to detect existing records; it does not write anything. Source Player IDs are ignored.
+            Select the CSV export of the Squad List worksheet. Preview reads only this tournament&apos;s teams and players; source Player IDs are ignored. Import requires confirmation and performs a fresh duplicate check.
           </p>
           <input
             type="file"
@@ -340,11 +388,13 @@ export default function AdminPlayers() {
                 </p>
               )}
               {(importPreview.existingTeamCount > 0 || importPreview.existingPlayerCount > 0) && (
-                <p role="alert" className="text-maroon text-sm">
-                  Preview blocked: destination already contains {importPreview.existingTeamCount} team(s) and {importPreview.existingPlayerCount} player(s). Stop to avoid duplicates.
-                </p>
+                !importResult && (
+                  <p role="alert" className="text-maroon text-sm">
+                    Preview blocked: destination already contains {importPreview.existingTeamCount} team(s) and {importPreview.existingPlayerCount} player(s). Stop to avoid duplicates.
+                  </p>
+                )
               )}
-              {importPreview.existingTeamCount === 0 && importPreview.existingPlayerCount === 0 && (
+              {!importResult && importPreview.existingTeamCount === 0 && importPreview.existingPlayerCount === 0 && (
                 <p className="text-green-700 text-sm">
                   Destination currently has no teams or players. This is only a preview; nothing has been imported.
                 </p>
@@ -366,8 +416,33 @@ export default function AdminPlayers() {
                 ))}
               </div>
               <p className="text-xs text-ink/60">
-                Review this full list before approving any future import. This preview has no import action.
+                Review the full list before importing. No writes occur until you choose Import and confirm.
               </p>
+              <button
+                type="button"
+                disabled={
+                  importingSquad ||
+                  importAttempted ||
+                  importPreview.teams.length !== 16 ||
+                  importPreview.playerCount !== 110 ||
+                  importPreview.existingTeamCount !== 0 ||
+                  importPreview.existingPlayerCount !== 0
+                }
+                onClick={handleImportSquad}
+                className="bg-maroon text-white font-semibold px-4 py-2 rounded-lg text-sm hover:bg-maroon-dark disabled:opacity-50"
+              >
+                {importingSquad ? "Importing..." : "Import approved 16-team squad"}
+              </button>
+              {importResult && (
+                <div role="status" className="text-sm text-green-700 space-y-1">
+                  <p>
+                    Verified {importResult.teamCount} teams and {importResult.playerCount} players in Firestore.
+                  </p>
+                  {importResult.teamCounts.map((team) => (
+                    <p key={team.name}>{team.name}: {team.playerCount} players</p>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </section>

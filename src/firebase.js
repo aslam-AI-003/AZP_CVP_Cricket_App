@@ -21,6 +21,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore"
 
 const firebaseConfig = {
@@ -31,6 +32,9 @@ const firebaseConfig = {
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 }
+
+const SQUAD_IMPORT_TOURNAMENT_ID = "01lswrkitxGdMMeqq6J0"
+const SQUAD_IMPORT_PLAYER_ROLES = ["batsman", "bowler", "allrounder"]
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseConfig.projectId)
 
@@ -136,6 +140,150 @@ export function deleteTeam(id) {
 export function addPlayer(tournamentId, teamId, data) {
   return addDoc(collection(db, "players"), { ...data, tournamentId, teamId, createdAt: serverTimestamp() })
 }
+
+export async function importTournamentSquad(tournamentId, teams) {
+  if (!db) throw new Error("Firebase is not configured.")
+  if (tournamentId !== SQUAD_IMPORT_TOURNAMENT_ID) {
+    throw new Error("Squad import is restricted to the approved destination tournament.")
+  }
+  if (!Array.isArray(teams) || teams.length !== 16) {
+    throw new Error("The import must contain exactly 16 teams.")
+  }
+
+  const teamNames = new Set()
+  let sourcePlayerCount = 0
+  for (const team of teams) {
+    if (
+      typeof team.name !== "string" ||
+      !team.name.trim() ||
+      team.name !== team.name.trim() ||
+      teamNames.has(team.name) ||
+      !Array.isArray(team.players)
+    ) {
+      throw new Error("The import contains an invalid or duplicate team name.")
+    }
+    teamNames.add(team.name)
+    for (const player of team.players) {
+      if (
+        typeof player.playerName !== "string" ||
+        !player.playerName.trim() ||
+        player.playerName !== player.playerName.trim() ||
+        !SQUAD_IMPORT_PLAYER_ROLES.includes(player.role)
+      ) {
+        throw new Error(`Team "${team.name}" contains an invalid player name or role.`)
+      }
+      sourcePlayerCount += 1
+    }
+  }
+  if (sourcePlayerCount !== 110) {
+    throw new Error("The import must contain exactly 110 players.")
+  }
+
+  const teamQuery = query(collection(db, "teams"), where("tournamentId", "==", tournamentId))
+  const playerQuery = query(collection(db, "players"), where("tournamentId", "==", tournamentId))
+  const [existingTeams, existingPlayers] = await Promise.all([
+    getDocs(teamQuery),
+    getDocs(playerQuery),
+  ])
+  if (!existingTeams.empty || !existingPlayers.empty) {
+    throw new Error(
+      `Import stopped: destination already contains ${existingTeams.size} team(s) and ${existingPlayers.size} player(s). No import writes were made.`,
+    )
+  }
+
+  const batch = writeBatch(db)
+  const teamRefs = new Map()
+  const expectedPlayersByTeamId = new Map()
+  for (const team of teams) {
+    const teamRef = doc(collection(db, "teams"))
+    teamRefs.set(team.name, teamRef)
+    expectedPlayersByTeamId.set(teamRef.id, team.players)
+    batch.set(teamRef, {
+      name: team.name,
+      tournamentId,
+      createdAt: serverTimestamp(),
+    })
+
+    for (const player of team.players) {
+      const playerRef = doc(collection(db, "players"))
+      batch.set(playerRef, {
+        name: player.playerName,
+        role: player.role,
+        tournamentId,
+        teamId: teamRef.id,
+        createdAt: serverTimestamp(),
+      })
+    }
+  }
+
+  try {
+    await batch.commit()
+  } catch (writeFailure) {
+    throw new Error(`The atomic import batch failed: ${writeFailure.message}`)
+  }
+
+  let verifiedTeams
+  let verifiedPlayers
+  try {
+    ;[verifiedTeams, verifiedPlayers] = await Promise.all([
+      getDocs(teamQuery),
+      getDocs(playerQuery),
+    ])
+  } catch (verificationFailure) {
+    throw new Error(
+      `The write batch committed, but post-import verification failed: ${verificationFailure.message}. Do not retry; check the destination records first.`,
+    )
+  }
+
+  const teamsById = new Map(verifiedTeams.docs.map((team) => [team.id, team.data()]))
+  const playersByTeamId = new Map([...expectedPlayersByTeamId.keys()].map((id) => [id, []]))
+  for (const playerDoc of verifiedPlayers.docs) {
+    const player = playerDoc.data()
+    if (playersByTeamId.has(player.teamId)) playersByTeamId.get(player.teamId).push(player)
+  }
+
+  const verificationErrors = []
+  if (verifiedTeams.size !== 16 || verifiedPlayers.size !== 110) {
+    verificationErrors.push(`found ${verifiedTeams.size} teams and ${verifiedPlayers.size} players`)
+  }
+  for (const [teamName, teamRef] of teamRefs) {
+    const verifiedTeam = teamsById.get(teamRef.id)
+    const expectedPlayers = expectedPlayersByTeamId.get(teamRef.id)
+    const actualPlayers = playersByTeamId.get(teamRef.id)
+    if (!verifiedTeam || verifiedTeam.name !== teamName || verifiedTeam.tournamentId !== tournamentId) {
+      verificationErrors.push(`team "${teamName}" did not verify`)
+      continue
+    }
+    const expectedRows = expectedPlayers
+      .map((player) => `${player.playerName}\u0000${player.role}`)
+      .sort()
+    const actualRows = actualPlayers
+      .map((player) => `${player.name}\u0000${player.role}`)
+      .sort()
+    if (
+      actualPlayers.length !== expectedPlayers.length ||
+      actualPlayers.some((player) => player.tournamentId !== tournamentId) ||
+      JSON.stringify(actualRows) !== JSON.stringify(expectedRows)
+    ) {
+      verificationErrors.push(`players for "${teamName}" did not verify`)
+    }
+  }
+  if (verificationErrors.length > 0) {
+    throw new Error(
+      `The write batch committed, but post-import verification failed (${verificationErrors.join("; ")}). Do not retry; check the destination records first.`,
+    )
+  }
+
+  return {
+    teamCount: verifiedTeams.size,
+    playerCount: verifiedPlayers.size,
+    teamCounts: [...teamRefs].map(([name, teamRef]) => ({
+      name,
+      playerCount: playersByTeamId.get(teamRef.id).length,
+    })),
+  }
+}
+
 
 export function updatePlayer(id, data) {
   return updateDoc(doc(db, "players", id), data)
