@@ -44,19 +44,19 @@ export function useLeaderboard(matches) {
   return data
 }
 
-export function usePointsTable(teams, matches) {
+export function usePointsTable(teams, matches, players, tournament) {
   const [data, setData] = useState(undefined)
   useEffect(() => {
-    if (!teams || !matches) return
+    if (!teams || !matches || !players || !tournament) return
     setData(undefined)
     let cancelled = false
-    computePointsTable(teams, matches).then((result) => {
+    computePointsTable(teams, matches, players, tournament).then((result) => {
       if (!cancelled) setData(result)
     })
     return () => {
       cancelled = true
     }
-  }, [teams, matches])
+  }, [teams, matches, players, tournament])
   return data
 }
 

@@ -41,9 +41,10 @@ export default function PointsTable() {
   const { tournament } = useOutletContext()
   const teams = useWhere("teams", "tournamentId", tournament.id)
   const matches = useWhere("matches", "tournamentId", tournament.id)
-  const groups = usePointsTable(teams, matches)
+  const players = useWhere("players", "tournamentId", tournament.id)
+  const groups = usePointsTable(teams, matches, players, tournament)
 
-  if (!teams || !matches || !groups) return null
+  if (!teams || !matches || !players || !groups) return null
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">

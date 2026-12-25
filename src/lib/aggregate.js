@@ -1,5 +1,5 @@
 import { getInnings } from "../firebase"
-import { deriveInnings, economy, strikeRate } from "./cricket"
+import { deriveInnings, economy, getNrrBallsFaced, strikeRate } from "./cricket"
 
 function nrr(runsFor, ballsFor, runsAgainst, ballsAgainst) {
   const oversFor = ballsFor / 6
@@ -15,7 +15,16 @@ function bowlingFigures(wickets, runs) {
 // Points table with Net Run Rate, computed from completed group-stage matches
 // (knockout matches don't feed the table). Returns one group per pool —
 // [{ name: null, rows }] when no team has a pool assigned.
-export async function computePointsTable(teams, matches) {
+function eligiblePlayerCount(players, teamId, tournament) {
+  const teamPlayers = players.filter((player) => player.teamId === teamId)
+  if (tournament.extraPlayerRule !== "substitute") return teamPlayers.length
+  const squadSize = tournament.squadSize || 6
+  return [...teamPlayers]
+    .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))
+    .slice(0, squadSize).length
+}
+
+export async function computePointsTable(teams, matches, players, tournament) {
   const table = new Map()
   for (const team of teams) {
     table.set(team.id, {
@@ -62,13 +71,20 @@ export async function computePointsTable(teams, matches) {
       const derived = deriveInnings(innings.timeline || [], innings.openingStrikerId, innings.openingNonStrikerId)
       const battingRow = table.get(innings.battingTeamId)
       const bowlingRow = table.get(innings.bowlingTeamId)
+      const battingTeamPlayers = eligiblePlayerCount(players, innings.battingTeamId, tournament)
+      const allOutWicketThreshold = Math.max(battingTeamPlayers - 1, 1)
+      const ballsFacedForNrr = getNrrBallsFaced(
+        derived,
+        allOutWicketThreshold,
+        match.oversLimit || tournament.oversLimit || 20,
+      )
       if (battingRow) {
         battingRow.runsFor += derived.totalRuns
-        battingRow.ballsFor += derived.legalBalls
+        battingRow.ballsFor += ballsFacedForNrr
       }
       if (bowlingRow) {
         bowlingRow.runsAgainst += derived.totalRuns
-        bowlingRow.ballsAgainst += derived.legalBalls
+        bowlingRow.ballsAgainst += ballsFacedForNrr
       }
     }
   })
