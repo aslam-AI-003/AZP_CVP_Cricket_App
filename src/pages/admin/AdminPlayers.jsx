@@ -1,9 +1,11 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useOutletContext } from "react-router-dom"
 import { useWhere } from "../../hooks/useFirestore"
-import { addPlayer, deletePlayer } from "../../firebase"
+import { addPlayer, deletePlayer, getWhere, isFirebaseConfigured } from "../../firebase"
 import { compressImageToDataUrl } from "../../lib/image"
 import PlayerAvatar from "../../components/PlayerAvatar"
+
+const SQUAD_EXPORT_TOURNAMENT_ID = "yOeCOqHZTKT5qMSEK0I1"
 
 const ROLES = [
   ["batsman", "Batsman"],
@@ -23,8 +25,17 @@ export default function AdminPlayers() {
   const [photoFile, setPhotoFile] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState("")
+  const [exportSummary, setExportSummary] = useState(null)
+  const [downloadUrl, setDownloadUrl] = useState("")
 
   const effectiveTeamId = teamId || teams?.[0]?.id || ""
+
+  useEffect(() => {
+    if (!downloadUrl) return undefined
+    return () => URL.revokeObjectURL(downloadUrl)
+  }, [downloadUrl])
 
   async function handleAdd(e) {
     e.preventDefault()
@@ -46,6 +57,66 @@ export default function AdminPlayers() {
     }
   }
 
+  async function handleSquadExport() {
+    setExportError("")
+    setExportSummary(null)
+    setDownloadUrl("")
+
+    if (tournament.id !== SQUAD_EXPORT_TOURNAMENT_ID) {
+      setExportError("Export is restricted to the configured tournament.")
+      return
+    }
+    if (!isFirebaseConfigured) {
+      setExportError("Firebase is not configured in this app build.")
+      return
+    }
+
+    setExporting(true)
+    try {
+      const [exportTeams, tournamentPlayers] = await Promise.all([
+        getWhere("teams", "tournamentId", SQUAD_EXPORT_TOURNAMENT_ID),
+        getWhere("players", "tournamentId", SQUAD_EXPORT_TOURNAMENT_ID),
+      ])
+      const teamById = Object.fromEntries(exportTeams.map((team) => [team.id, team]))
+      const teamPlayers = tournamentPlayers.filter((player) => teamById[player.teamId])
+      const uniquePlayerIds = new Set(teamPlayers.map((player) => player.id))
+      if (uniquePlayerIds.size !== teamPlayers.length) {
+        throw new Error("Duplicate player documents were returned; export stopped to avoid duplicate rows.")
+      }
+
+      const playersByTeamId = new Map(exportTeams.map((team) => [team.id, []]))
+      for (const player of teamPlayers) {
+        playersByTeamId.get(player.teamId).push(player)
+      }
+
+      const rows = [["Team Name", "Player Name", "Player ID", "Role"]]
+      for (const team of exportTeams) {
+        const squad = playersByTeamId.get(team.id)
+        if (squad.length === 0) {
+          rows.push([team.name, "", "", ""])
+          continue
+        }
+        for (const player of squad) {
+          rows.push([team.name, player.name, player.id, player.role || ""])
+        }
+      }
+
+      const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`
+      const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n")
+      const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+      setDownloadUrl(URL.createObjectURL(blob))
+      setExportSummary({
+        teamCount: exportTeams.length,
+        playerCount: teamPlayers.length,
+        unassignedPlayerCount: tournamentPlayers.length - teamPlayers.length,
+      })
+    } catch (exportFailure) {
+      setExportError(`Could not export the squad: ${exportFailure.message}`)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   if (teams === undefined || players === undefined) return null
 
   const teamsById = Object.fromEntries(teams.map((t) => [t.id, t]))
@@ -61,6 +132,50 @@ export default function AdminPlayers() {
 
   return (
     <div className="space-y-4">
+      {tournament.id === SQUAD_EXPORT_TOURNAMENT_ID && (
+        <section className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
+          <h2 className="font-semibold text-ink">Tournament squad CSV export</h2>
+          <p className="text-xs text-ink/60">
+            Read-only export of this tournament&apos;s teams and assigned players. No match or tournament settings are included.
+          </p>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={handleSquadExport}
+            className="bg-maroon text-white font-semibold px-4 py-2 rounded-lg text-sm hover:bg-maroon-dark disabled:opacity-50"
+          >
+            {exporting ? "Preparing CSV..." : "Prepare squad CSV"}
+          </button>
+          {exportError && <p role="alert" className="text-maroon text-sm">{exportError}</p>}
+          {exportSummary && (
+            <div role="status" className="space-y-2 text-sm text-ink">
+              <p>
+                Export contains {exportSummary.teamCount} teams and {exportSummary.playerCount} players
+                {" "}(expected 16 teams and 110 players).
+              </p>
+              {(exportSummary.teamCount !== 16 || exportSummary.playerCount !== 110) && (
+                <p className="text-maroon">
+                  Counts differ from expected; the CSV contains only records actually found.
+                </p>
+              )}
+              {exportSummary.unassignedPlayerCount > 0 && (
+                <p className="text-maroon">
+                  {exportSummary.unassignedPlayerCount} tournament player record(s) reference a team not found in this tournament and were excluded.
+                </p>
+              )}
+              {downloadUrl && (
+                <a
+                  href={downloadUrl}
+                  download={`azp-cvp-squad-${SQUAD_EXPORT_TOURNAMENT_ID}.csv`}
+                  className="inline-block bg-gold/20 text-maroon font-semibold px-4 py-2 rounded-lg text-sm hover:bg-gold/30"
+                >
+                  Download CSV
+                </a>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       <form onSubmit={handleAdd} className="bg-white rounded-xl border border-maroon/10 p-4 space-y-3">
         <div className="flex flex-wrap gap-2">
           <select
