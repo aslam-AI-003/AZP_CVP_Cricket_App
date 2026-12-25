@@ -181,6 +181,7 @@ export default function AdminPlayers() {
   const [verificationReport, setVerificationReport] = useState(null)
   const [verificationError, setVerificationError] = useState("")
   const [verifyingSquad, setVerifyingSquad] = useState(false)
+  const [verificationDownloadUrl, setVerificationDownloadUrl] = useState("")
 
   const effectiveTeamId = teamId || teams?.[0]?.id || ""
 
@@ -188,6 +189,11 @@ export default function AdminPlayers() {
     if (!downloadUrl) return undefined
     return () => URL.revokeObjectURL(downloadUrl)
   }, [downloadUrl])
+
+  useEffect(() => {
+    if (!verificationDownloadUrl) return undefined
+    return () => URL.revokeObjectURL(verificationDownloadUrl)
+  }, [verificationDownloadUrl])
 
   async function handleAdd(e) {
     e.preventDefault()
@@ -350,6 +356,7 @@ export default function AdminPlayers() {
   async function handleVerifySquad() {
     setVerificationError("")
     setVerificationReport(null)
+    setVerificationDownloadUrl("")
     if (tournament.id !== SQUAD_IMPORT_TOURNAMENT_ID) {
       setVerificationError("Verification is restricted to the configured destination tournament.")
       return
@@ -374,6 +381,77 @@ export default function AdminPlayers() {
     } finally {
       setVerifyingSquad(false)
     }
+  }
+
+  function handleDownloadVerification() {
+    if (!verificationReport) return
+
+    const duplicateTeamIds = new Set(
+      verificationReport.duplicateTeams.flatMap((group) => group.map((team) => team.id)),
+    )
+    const duplicatePlayerIds = new Set(
+      verificationReport.duplicatePlayers.flatMap((group) => group.map((player) => player.id)),
+    )
+    const rows = [[
+      "Team Name",
+      "Team ID",
+      "Team Player Count",
+      "Player Name",
+      "Role",
+      "Player ID",
+      "Team Link Status",
+      "Duplicate Team Name",
+      "Duplicate Player Name Within Team",
+    ]]
+
+    for (const team of verificationReport.teams) {
+      if (team.players.length === 0) {
+        rows.push([
+          team.name || "",
+          team.id,
+          0,
+          "",
+          "",
+          "",
+          "No linked players",
+          duplicateTeamIds.has(team.id) ? "yes" : "no",
+          "no",
+        ])
+        continue
+      }
+      for (const player of team.players) {
+        rows.push([
+          team.name || "",
+          team.id,
+          team.players.length,
+          player.name || "",
+          player.role || "",
+          player.id,
+          "linked",
+          duplicateTeamIds.has(team.id) ? "yes" : "no",
+          duplicatePlayerIds.has(player.id) ? "yes" : "no",
+        ])
+      }
+    }
+
+    for (const player of verificationReport.unmatchedPlayers) {
+      rows.push([
+        "",
+        player.teamId || "",
+        "",
+        player.name || "",
+        player.role || "",
+        player.id,
+        "unmatched teamId",
+        "no",
+        duplicatePlayerIds.has(player.id) ? "yes" : "no",
+      ])
+    }
+
+    const csvCell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`
+    const csv = rows.map((row) => row.map(csvCell).join(",")).join("\r\n")
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" })
+    setVerificationDownloadUrl(URL.createObjectURL(blob))
   }
 
   if (teams === undefined || players === undefined) return null
@@ -462,6 +540,22 @@ export default function AdminPlayers() {
                 {verificationReport.duplicateTeams.length}; duplicate player-name groups:{" "}
                 {verificationReport.duplicatePlayers.length}.
               </p>
+              <button
+                type="button"
+                onClick={handleDownloadVerification}
+                className="bg-gold/20 text-maroon font-semibold px-4 py-2 rounded-lg text-sm hover:bg-gold/30"
+              >
+                Prepare verification CSV
+              </button>
+              {verificationDownloadUrl && (
+                <a
+                  href={verificationDownloadUrl}
+                  download={`azp-cvp-verification-${SQUAD_IMPORT_TOURNAMENT_ID}.csv`}
+                  className="ml-2 inline-block bg-gold/20 text-maroon font-semibold px-4 py-2 rounded-lg text-sm hover:bg-gold/30"
+                >
+                  Download verification CSV
+                </a>
+              )}
               <div className="max-h-[36rem] overflow-auto rounded-lg border border-maroon/10 p-3 space-y-3">
                 {verificationReport.teams.map((team) => (
                   <section key={team.id}>
