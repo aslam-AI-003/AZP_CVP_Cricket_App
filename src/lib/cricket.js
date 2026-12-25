@@ -3,7 +3,30 @@
 // striker/bowler) is derived from it, so "undo" is just slicing the array
 // and recomputing, instead of separately-mutated state that can drift.
 
-export const WICKET_TYPES = ["bowled", "caught", "runout", "stumped", "lbw", "hitwicket", "retired"]
+export const WICKET_TYPES = [
+  "bowled",
+  "caught",
+  "runout",
+  "stumped",
+  "lbw",
+  "hitwicket",
+  "retiredout",
+  "obstructingfield",
+]
+
+const BOWLER_CREDITED_WICKET_TYPES = new Set(["bowled", "caught", "hitwicket", "lbw", "stumped"])
+
+export function getNrrBallsFaced(derived, allOutWicketThreshold, oversLimit) {
+  if (
+    allOutWicketThreshold > 0 &&
+    derived.wickets >= allOutWicketThreshold &&
+    Number.isFinite(oversLimit) &&
+    oversLimit > 0
+  ) {
+    return oversLimit * 6
+  }
+  return derived.legalBalls
+}
 
 export function formatOvers(legalBalls) {
   const overs = Math.floor(legalBalls / 6)
@@ -133,7 +156,7 @@ export function deriveInnings(timeline, openingStrikerId, openingNonStrikerId) {
     if (ball.isWicket) {
       wickets += 1
       overBuffer.overWickets += 1
-      bowlStat.wickets += 1
+      if (BOWLER_CREDITED_WICKET_TYPES.has(ball.wicketType)) bowlStat.wickets += 1
       const outId = ball.wicketBatsmanId || ball.batsmanId
       const outStat = batting.get(outId)
       if (outStat) {

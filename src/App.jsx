@@ -10,7 +10,7 @@ import AdminOverview from "./pages/admin/AdminOverview"
 import AdminTeams from "./pages/admin/AdminTeams"
 import AdminPlayers from "./pages/admin/AdminPlayers"
 import AdminMatches from "./pages/admin/AdminMatches"
-import AdminScoreMatch from "./pages/admin/AdminScoreMatch"
+import AdminScoreMatchRoute from "./pages/admin/AdminScoreMatchRoute"
 import AdminSettings from "./pages/admin/AdminSettings"
 
 import TournamentLayout from "./pages/public/TournamentLayout"
@@ -44,7 +44,7 @@ export default function App() {
         path="/admin/t/:tournamentId/score/:matchId"
         element={
           <ProtectedRoute>
-            <AdminScoreMatch />
+            <AdminScoreMatchRoute />
           </ProtectedRoute>
         }
       />
